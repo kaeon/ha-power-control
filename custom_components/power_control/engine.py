@@ -77,6 +77,12 @@ class Settings:
     cancel_delay: float = 60
     warning_minutes: float = 2
     min_active_w: float = 15
+    meter_max_age: float = 120
+    min_off_seconds: float = 300
+    flap_max_sheds: int = 3
+    flap_window_seconds: float = 1800
+    flap_block_seconds: float = 3600
+    load_protection: dict[str, dict[str, float]] = field(default_factory=dict)
 
 
 def duration_text(seconds: float) -> str:
@@ -105,7 +111,11 @@ def power_from_state(state: State | None) -> float | None:
         value *= 1000
     elif unit == "mW":
         value /= 1000
-    return value
+    elif unit != "W":
+        return None
+    if state.attributes.get("device_class") not in (None, "power"):
+        return None
+    return value if math.isfinite(value) else None
 
 
 def auto_power_sensor(hass: HomeAssistant, entity_id: str) -> str | None:
@@ -157,6 +167,8 @@ class PowerControlEngine:
         self.power: float | None = None
         self.deadline: datetime | None = None  # when loads will be switched off
         self.shed: list[dict[str, Any]] = []  # switched-off loads, in switch-off order
+        self.shed_history: dict[str, list[str]] = {}
+        self.blocked_until: dict[str, str] = {}
         self.phase: str | None = None  # "shed" / "restore" while an action runs
         self.last_event: str | None = None
         self.last_event_at: datetime | None = None
@@ -187,17 +199,21 @@ class PowerControlEngine:
             # setup: its thresholds and switches. Otherwise keep what the entities restored.
             backup = await self._backup.async_load() or {}
             if backup.get("fresh"):
-                data = {"thresholds": self._default_thresholds, "switches": dict.fromkeys(SWITCHES, True)}
+                data = {"thresholds": self._default_thresholds, "switches": {**dict.fromkeys(SWITCHES, True), "enabled": False}}
             else:
                 previous = backup.get("data") if isinstance(backup.get("data"), dict) else {}
                 same_contract = previous.get(CONF_CONTRACT_KW) == self.entry.data.get(CONF_CONTRACT_KW)
                 data = {
+                    "shed_history": backup.get("shed_history") or {},
+                    "blocked_until": backup.get("blocked_until") or {},
                     "shed": backup.get("shed") or [],  # loads it had switched off and not back on
                     # a different contract power: the thresholds suggested for it
                     "thresholds": backup.get("thresholds") if same_contract else self._default_thresholds,
                     "switches": backup.get("switches"),
                 }
         self.shed = [i for i in data.get("shed", []) if isinstance(i, dict) and i.get("entity_id")]
+        self.shed_history = {k: v for k, v in (data.get("shed_history") or {}).items() if k in self.settings.loads}
+        self.blocked_until = {k: v for k, v in (data.get("blocked_until") or {}).items() if k in self.settings.loads}
         if deadline := data.get("deadline"):
             self.deadline = dt_util.parse_datetime(deadline)
         self._warned = bool(data.get("warned"))
@@ -256,6 +272,8 @@ class PowerControlEngine:
     def _data(self) -> dict[str, Any]:
         return {
             "shed": self.shed,
+            "shed_history": self.shed_history,
+            "blocked_until": self.blocked_until,
             "deadline": self.deadline.isoformat() if self.deadline else None,
             "warned": self._warned,
             "last_event": self.last_event,
@@ -269,6 +287,8 @@ class PowerControlEngine:
             "data": dict(self.entry.data),
             "options": dict(self.entry.options),
             "shed": self.shed,
+            "shed_history": self.shed_history,
+            "blocked_until": self.blocked_until,
             "thresholds": self._thresholds(),
             "switches": self._switches(),
         }
@@ -309,7 +329,36 @@ class PowerControlEngine:
 
     # ------------------------------------------------------------------ helpers
     def _read_meter(self) -> float | None:
-        return power_from_state(self.hass.states.get(self.settings.meter))
+        state = self.hass.states.get(self.settings.meter)
+        if state is not None and self.settings.meter_max_age > 0:
+            age = (dt_util.utcnow() - state.last_reported).total_seconds()
+            if age > self.settings.meter_max_age:
+                return None
+        return power_from_state(state)
+
+    def expected_power(self, entity_id: str, measured: float | None) -> float | None:
+        """Use a configured upper estimate, never assume unknown power is zero."""
+        rated = self.settings.load_protection.get(entity_id, {}).get("expected_w")
+        values = [v for v in (measured, rated) if isinstance(v, (int, float)) and math.isfinite(v) and v > 0]
+        return max(values) if values else None
+
+    def _record_shed(self, entity_id: str, now: datetime) -> None:
+        s = self.settings
+        cutoff = now - timedelta(seconds=s.flap_window_seconds)
+        history = self.shed_history.setdefault(entity_id, [])
+        history[:] = [v for v in history if (stamp := dt_util.parse_datetime(v)) and stamp >= cutoff]
+        history.append(now.isoformat())
+        if s.flap_max_sheds > 0 and len(history) >= s.flap_max_sheds:
+            self.blocked_until[entity_id] = (now + timedelta(seconds=s.flap_block_seconds)).isoformat()
+
+    def _restore_blocked(self, entity_id: str, item: dict[str, Any]) -> bool:
+        now = dt_util.utcnow()
+        minimum = self.settings.load_protection.get(entity_id, {}).get("min_off_seconds", self.settings.min_off_seconds)
+        at = dt_util.parse_datetime(item.get("at") or "")
+        if minimum > 0 and (at is None or (now - at).total_seconds() < minimum):
+            return True
+        until = dt_util.parse_datetime(self.blocked_until.get(entity_id, ""))
+        return until is not None and now < until
 
     def resolve_sensor(self, entity_id: str) -> str | None:
         """Power sensor of a load: the one chosen in the options, or found on its device.
@@ -371,10 +420,18 @@ class PowerControlEngine:
         self._save()
 
     @callback
-    def _send(self, kind: str, message: str, critical: bool = False) -> None:
+    def _send(self, kind: str, message: str, critical: bool = False, details: dict[str, Any] | None = None) -> None:
         """Notify in the background: a slow phone or speaker must not delay a switch-off."""
         self.entry.async_create_background_task(
-            self.hass, self.notifier.async_send(kind, message, critical=critical), f"{DOMAIN}_notify"
+            self.hass, self.notifier.async_send(kind, message, critical=critical, details=details), f"{DOMAIN}_notify"
+        )
+
+    @callback
+    def _send_batch(self, kind: str, loads: list[dict[str, Any]]) -> None:
+        if not loads:
+            return
+        self.entry.async_create_background_task(
+            self.hass, self.notifier.async_batch(kind, loads), f"{DOMAIN}_batch"
         )
 
     # ------------------------------------------------------------------ state machine
@@ -436,7 +493,10 @@ class PowerControlEngine:
             return
         if power is None:
             # Never act on a missing reading: 'unavailable' must not look like 0 W.
-            self._urgent_since = self._below_since = self._restore_since = None
+            self._over_since = self._urgent_since = self._below_since = self._restore_since = None
+            self.deadline = None
+            self._warned = False
+            self._save()
             self._update_status()
             return
 
@@ -562,6 +622,7 @@ class PowerControlEngine:
             self.phase = "shed"
             self._update_status()
             s = self.settings
+            batch: list[dict[str, Any]] = []
             try:
                 while self.enabled:
                     power = self._read_meter()
@@ -580,19 +641,22 @@ class PowerControlEngine:
                     item = {
                         "entity_id": entity_id,
                         "name": name,
-                        "power": round(load_power) if load_power is not None else None,
+                        "power": self.expected_power(entity_id, load_power),
                         "state": self._snapshot(entity_id),
                         "at": dt_util.utcnow().isoformat(),
                     }
                     # Recorded before the command: if this is interrupted (reload, restart)
                     # the load is still known and will be switched back on.
                     self.shed.append(item)
+                    await self._store.async_save(self._data())
                     self._save()
                     if not await self._async_turn_off(entity_id):
                         self.shed.remove(item)
                         self._save()
                         self._failed.add(entity_id)
                         continue
+                    self._record_shed(entity_id, dt_util.utcnow())
+                    details = {"entity_id": entity_id, "load_name": name, "power_w": load_power}
                     msg = self.notifier.text(
                         "shed_urgent" if urgent else "shed",
                         power=round(power),
@@ -602,10 +666,13 @@ class PowerControlEngine:
                         load_power=round(load_power) if load_power is not None else None,
                     )
                     self._record(msg)
-                    self._send(EVENT_SHED, msg, critical=urgent)
                     self._notify_listeners()
                     await asyncio.sleep(s.shed_interval)
+                    details["confirmed"] = self._confirmed_off(entity_id)
+                    batch.append(details)
+                    self._send(EVENT_SHED, msg, critical=urgent, details=details)
             finally:
+                self._send_batch(EVENT_SHED, batch)
                 self.deadline = None
                 self._warned = False
                 self._urgent_since = None
@@ -621,29 +688,39 @@ class PowerControlEngine:
             self._update_status()
             s = self.settings
             skipped: list[str] = []
+            batch: list[dict[str, Any]] = []
             try:
-                while self.shed and (force or self.enabled):
-                    item = self.shed[-1]  # last switched off, first switched back on
+                for item in reversed(self.shed.copy()):
+                    if not (force or self.enabled) or item not in self.shed:
+                        break
                     entity_id = item["entity_id"]
                     state = self.hass.states.get(entity_id)
-                    if entity_id in s.no_restore or entity_id not in s.loads or state is None:
+                    if entity_id in s.no_restore or entity_id not in s.loads:
                         self.shed.remove(item)
                         if state is not None:
                             skipped.append(item.get("name") or entity_id)
                         self._save()
                         continue
-                    if state.state in NOT_AVAILABLE:
-                        break  # wait until the device is reachable again
+                    if state is None or state.state in NOT_AVAILABLE:
+                        continue  # other eligible loads can still be restored
                     if self._is_on(state):
                         self.shed.remove(item)  # already switched on by someone
                         self._save()
                         continue
-                    if not force:
-                        power = self._read_meter()
-                        expected = item.get("power") or 0
-                        if power is None or power >= s.restore_w or power + expected >= s.shed_w:
-                            break  # not enough headroom yet: try again later
+                    if self._restore_blocked(entity_id, item):
+                        continue
+                    power = self._read_meter()
+                    expected = self.expected_power(entity_id, item.get("power"))
+                    if power is None or (not force and power >= s.restore_w):
+                        break
+                    if expected is None or power + expected >= s.shed_w:
+                        continue
                     if not await self._async_turn_on(entity_id, item.get("state") or {}):
+                        continue
+                    await asyncio.sleep(s.shed_interval)
+                    if not self._is_on(self.hass.states.get(entity_id)):
+                        # Keep the record until the state is confirmed. Do not retry other
+                        # restores against an uncertain meter/physical load state.
                         break
                     if item in self.shed:
                         self.shed.remove(item)
@@ -655,15 +732,16 @@ class PowerControlEngine:
                         load=item.get("name") or entity_id,
                     )
                     self._record(msg)
-                    self._send(EVENT_RESTORE, msg)
+                    details = {"entity_id": entity_id, "load_name": item.get("name") or entity_id, "power_w": expected, "confirmed": True}
+                    batch.append(details)
+                    self._send(EVENT_RESTORE, msg, details=details)
                     self._notify_listeners()
-                    if self.shed:
-                        await asyncio.sleep(s.shed_interval)
                 if skipped:
                     msg = self.notifier.text("restore_skipped", loads=", ".join(skipped))
                     self._record(msg)
                     self._send(EVENT_RESTORE, msg)
             finally:
+                self._send_batch(EVENT_RESTORE, batch)
                 if not self.shed:
                     self._no_load_alerted = False
                 self._restore_since = None
@@ -672,7 +750,7 @@ class PowerControlEngine:
                 self._update_status()
 
     async def async_restore_now(self) -> None:
-        """Button: switch every load back on now, ignoring the thresholds."""
+        """Button: try restoration now, bypassing only the restore threshold and delay."""
         if self._busy():
             _LOGGER.info("Power Control is busy, restore not started")
             return
@@ -708,13 +786,17 @@ class PowerControlEngine:
             return False
         return True
 
+    def _confirmed_off(self, entity_id: str) -> bool:
+        state = self.hass.states.get(entity_id)
+        return state is not None and state.state in OFF_STATES
+
     async def _async_turn_off(self, entity_id: str) -> bool:
         if entity_id.startswith("climate."):
             ok = await self._async_call("climate", "set_hvac_mode", {ATTR_ENTITY_ID: entity_id, "hvac_mode": "off"})
         else:
             ok = await self._async_call("homeassistant", "turn_off", {ATTR_ENTITY_ID: entity_id})
         # A slow device may answer late: what matters is the resulting state.
-        return ok or not self._is_on(self.hass.states.get(entity_id))
+        return ok or self._confirmed_off(entity_id)
 
     async def _async_turn_on(self, entity_id: str, snapshot: dict[str, Any]) -> bool:
         if entity_id.startswith("climate.") and snapshot.get("hvac_mode") not in (None, STATE_OFF):
@@ -743,6 +825,8 @@ class PowerControlEngine:
                     "active": self.is_active(entity_id),
                     "switched_off": entity_id in shed,
                     "auto_restore": entity_id not in self.settings.no_restore,
+                    "expected_w": self.expected_power(entity_id, power),
+                    "blocked_until": self.blocked_until.get(entity_id),
                 }
             )
         return info

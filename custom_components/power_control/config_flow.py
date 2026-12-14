@@ -54,6 +54,9 @@ from .const import (
     DEFAULT_WARNING_MINUTES,
     DOMAIN,
     LOAD_DOMAINS,
+    PROTECTION_DEFAULTS,
+    CONF_LOAD_PROTECTION,
+    CONF_GROUP_VOICE,
     PRESENCE_DOMAINS,
 )
 from .engine import auto_power_sensor, backup_store
@@ -75,6 +78,8 @@ def default_options() -> dict[str, Any]:
     return {
         CONF_LOADS: [],
         CONF_LOAD_SENSORS: {},
+        CONF_LOAD_PROTECTION: {},
+        CONF_GROUP_VOICE: True,
         CONF_NO_RESTORE: [],
         CONF_NOTIFY_SERVICES: [],
         CONF_NOTIFY_ONLY_HOME: True,
@@ -155,7 +160,7 @@ class PowerControlOptionsFlow(OptionsFlow):
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         return self.async_show_menu(
-            step_id="init", menu_options=["loads", "sensors", "notifications", "presence", "advanced"]
+            step_id="init", menu_options=["loads", "sensors", "protection", "notifications", "presence", "advanced"]
         )
 
     def _async_save(self) -> ConfigFlowResult:
@@ -171,6 +176,9 @@ class PowerControlOptionsFlow(OptionsFlow):
                 k: v for k, v in self.options.get(CONF_LOAD_SENSORS, {}).items() if k in loads
             }
             self.options[CONF_NO_RESTORE] = [e for e in self.options.get(CONF_NO_RESTORE, []) if e in loads]
+            self.options[CONF_LOAD_PROTECTION] = {
+                k: v for k, v in self.options.get(CONF_LOAD_PROTECTION, {}).items() if k in loads
+            }
             return self._async_save()
         schema = vol.Schema(
             {
@@ -219,6 +227,42 @@ class PowerControlOptionsFlow(OptionsFlow):
             description_placeholders={"auto": "\n".join(auto_lines)},
         )
 
+    # -------------------------------------------------------------- per-load protection
+    async def async_step_protection(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        loads = self.options.get(CONF_LOADS, [])
+        if not loads:
+            return self.async_abort(reason="no_loads")
+        # Stable entity-ID keys; labels include the unit and setting.
+        lang = (self.hass.config.language or "en").split("-")[0]
+        labels = {"nl": ("Verwacht maximumvermogen", "Minimum uitschakeltijd"),
+                  "it": ("Potenza massima prevista", "Tempo minimo spento")}.get(
+                      lang, ("Expected maximum power", "Minimum off time"))
+        keys = {}
+        fields = {}
+        suggested = {}
+        previous = self.options.get(CONF_LOAD_PROTECTION, {})
+        for entity in loads:
+            for setting, label, selector in (
+                ("expected_w", labels[0], _number(1, 30000, 1, "W")),
+                ("min_off_seconds", labels[1], _number(0, 86400, 1, "s")),
+            ):
+                key = f"{entity}: {label}"
+                keys[key] = (entity, setting)
+                fields[vol.Optional(key)] = selector
+                if setting in previous.get(entity, {}):
+                    suggested[key] = previous[entity][setting]
+        if user_input is not None:
+            protection = {}
+            for key, (entity, setting) in keys.items():
+                if key in user_input:
+                    protection.setdefault(entity, {})[setting] = user_input[key]
+            self.options[CONF_LOAD_PROTECTION] = protection
+            return self._async_save()
+        return self.async_show_form(
+            step_id="protection",
+            data_schema=self.add_suggested_values_to_schema(vol.Schema(fields), suggested),
+        )
+
     # -------------------------------------------------------------- notifications
     async def async_step_notifications(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
@@ -233,6 +277,7 @@ class PowerControlOptionsFlow(OptionsFlow):
             self.options[CONF_VOICE_START] = user_input.get(CONF_VOICE_START, DEFAULT_VOICE_START)
             self.options[CONF_VOICE_END] = user_input.get(CONF_VOICE_END, DEFAULT_VOICE_END)
             self.options[CONF_EVENTS] = user_input.get(CONF_EVENTS, [])
+            self.options[CONF_GROUP_VOICE] = user_input.get(CONF_GROUP_VOICE, True)
             return self._async_save()
         selected = self.options.get(CONF_NOTIFY_SERVICES, [])
         schema = vol.Schema(
@@ -243,6 +288,7 @@ class PowerControlOptionsFlow(OptionsFlow):
                     )
                 ),
                 vol.Optional(CONF_NOTIFY_ONLY_HOME): BooleanSelector(),
+                vol.Optional(CONF_GROUP_VOICE, default=True): BooleanSelector(),
                 vol.Optional(CONF_EVENTS): SelectSelector(
                     SelectSelectorConfig(
                         options=list(ALL_EVENTS), multiple=True, mode=SelectSelectorMode.LIST, translation_key="events"
@@ -299,6 +345,7 @@ class PowerControlOptionsFlow(OptionsFlow):
             CONF_CANCEL_DELAY: DEFAULT_CANCEL_DELAY,
             CONF_WARNING_MINUTES: DEFAULT_WARNING_MINUTES,
             CONF_MIN_ACTIVE_W: DEFAULT_MIN_ACTIVE_W,
+            **PROTECTION_DEFAULTS,
         }
         current = {k: self.options.get(k, v) for k, v in defaults.items()}
         schema = vol.Schema(
@@ -310,6 +357,11 @@ class PowerControlOptionsFlow(OptionsFlow):
                 vol.Required(CONF_RESTORE_DELAY): _number(0, 3600, 5, "s"),
                 vol.Required(CONF_CANCEL_DELAY): _number(0, 3600, 5, "s"),
                 vol.Required(CONF_MIN_ACTIVE_W): _number(0, 500, 1, "W"),
+                vol.Optional("meter_max_age", default=PROTECTION_DEFAULTS["meter_max_age"]): _number(0, 3600, 1, "s"),
+                vol.Optional("min_off_seconds", default=PROTECTION_DEFAULTS["min_off_seconds"]): _number(0, 86400, 1, "s"),
+                vol.Optional("flap_max_sheds", default=PROTECTION_DEFAULTS["flap_max_sheds"]): _number(0, 20, 1, ""),
+                vol.Optional("flap_window_seconds", default=PROTECTION_DEFAULTS["flap_window_seconds"]): _number(60, 86400, 1, "s"),
+                vol.Optional("flap_block_seconds", default=PROTECTION_DEFAULTS["flap_block_seconds"]): _number(60, 86400, 1, "s"),
             }
         )
         return self.async_show_form(

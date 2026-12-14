@@ -101,7 +101,12 @@
           "restore_delay": "Attesa prima di riaccendere",
           "shed_interval": "Pausa tra un carico e l'altro",
           "urgent_delay": "Soglia urgente: spegni dopo",
-          "warning_minutes": "Preavviso prima del distacco"
+          "warning_minutes": "Preavviso prima del distacco",
+          "meter_max_age": "Età massima della lettura",
+          "min_off_seconds": "Tempo minimo spento predefinito",
+          "flap_max_sheds": "Numero massimo di distacchi",
+          "flap_window_seconds": "Finestra di osservazione",
+          "flap_block_seconds": "Blocco del ripristino automatico"
         },
         "data_description": {
           "cancel_delay": "Per quanto i consumi devono restare sotto la soglia di distacco per annullare un conto alla rovescia già partito.",
@@ -110,7 +115,12 @@
           "shed_interval": "Il tempo per far aggiornare il misuratore dopo ogni spegnimento o riaccensione.",
           "urgent_delay": "Appena i consumi superano la soglia urgente arriva subito un avviso; il primo carico viene spento solo se i consumi restano sopra per tutto questo tempo (se scendono, il conteggio riparte). I picchi brevi, come un bollitore o un forno che scalda, vengono ignorati.",
           "warning_minutes": "Quanti minuti prima del distacco arriva il preavviso.",
-          "meter": "Il sensore con la potenza di tutta la casa (W o kW). Cambialo qui se lo sostituisci."
+          "meter": "Il sensore con la potenza di tutta la casa (W o kW). Cambialo qui se lo sostituisci.",
+          "meter_max_age": "Non agire se il misuratore non ha inviato letture per questo tempo. 0 disattiva il controllo.",
+          "min_off_seconds": "Tempo minimo prima del ripristino, modificabile per singolo carico.",
+          "flap_max_sheds": "Blocca il ripristino dopo questo numero di distacchi. 0 disattiva la protezione.",
+          "flap_window_seconds": "Finestra temporale mobile per contare i distacchi.",
+          "flap_block_seconds": "Durata del blocco del ripristino."
         },
         "title": "Avanzate",
         "description": "Regolazioni fini: i valori predefiniti vanno bene per quasi tutte le case."
@@ -121,7 +131,8 @@
           "sensors": "Sensori di consumo e riaccensione automatica",
           "notifications": "Avvisi",
           "presence": "Presenza in casa (chi riceve gli avvisi)",
-          "advanced": "Avanzate"
+          "advanced": "Avanzate",
+          "protection": "Protezione per carico"
         },
         "title": "Impostazioni di Power Control",
         "description": "Ogni sezione viene salvata appena confermi: chiudere questa finestra non fa perdere niente di già confermato.\n\nOrdine consigliato: Carichi → Sensori di consumo → Avvisi → Presenza in casa."
@@ -144,7 +155,8 @@
           "tts_entity": "Sintesi vocale (per altoparlanti non Alexa)",
           "voice_end": "Annunci vocali fino alle",
           "voice_players": "Altoparlanti per gli annunci vocali",
-          "voice_start": "Annunci vocali dalle"
+          "voice_start": "Annunci vocali dalle",
+          "group_voice": "Raggruppa gli annunci vocali"
         },
         "data_description": {
           "notify_only_home": "Se attivo, un telefono viene saltato quando il suo proprietario è fuori casa. Chi è in casa lo dice il sensore scelto in \"Presenza in casa\"; se non ne scegli uno viene trovato in automatico per i telefoni con l'app Companion. Un telefono senza sensore di presenza riceve sempre gli avvisi.",
@@ -153,7 +165,8 @@
           "notify_events": "Quali eventi mandano un avviso.",
           "tts_entity": "Serve solo per gli altoparlanti non Alexa (Google, Sonos…), es. tts.google_translate_say o tts.home_assistant_cloud.",
           "voice_start": "Gli annunci vocali vengono fatti solo in questa fascia oraria; le notifiche sul telefono arrivano sempre.",
-          "voice_end": "Stesso orario dell'inizio = annunci a qualsiasi ora."
+          "voice_end": "Stesso orario dell'inizio = annunci a qualsiasi ora.",
+          "group_voice": "Un annuncio per ogni gruppo di distacchi o ripristini."
         },
         "title": "Avvisi",
         "description": "Dove Power Control manda i suoi messaggi. Ogni messaggio viene anche lanciato come evento power_control_event, per le tue automazioni."
@@ -171,6 +184,10 @@
       "presence": {
         "title": "Presenza in casa",
         "description": "Serve solo se in Avvisi è attivo \"Solo a chi è in casa\".\n\nPer ogni telefono scegli il sensore che dice se il suo proprietario è in casa: una persona (consigliato), un device tracker, oppure un binary sensor / input boolean acceso quando è in casa.\n\nLascia vuoto per usare quello trovato in automatico:\n{auto}\n\nDove non c'è niente (—) quel telefono riceve sempre gli avvisi: non viene filtrato nulla."
+      },
+      "protection": {
+        "title": "Protezione per carico",
+        "description": "Imposta facoltativamente la potenza massima prevista e il tempo minimo spento. Senza una stima di potenza valida il carico non viene riacceso automaticamente."
       }
     },
     "abort": {
