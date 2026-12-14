@@ -169,6 +169,7 @@ class PowerControlEngine:
         self.shed: list[dict[str, Any]] = []  # switched-off loads, in switch-off order
         self.shed_history: dict[str, list[str]] = {}
         self.blocked_until: dict[str, str] = {}
+        self.last_restore_attempt: datetime | None = None
         self.phase: str | None = None  # "shed" / "restore" while an action runs
         self.last_event: str | None = None
         self.last_event_at: datetime | None = None
@@ -206,6 +207,7 @@ class PowerControlEngine:
                 data = {
                     "shed_history": backup.get("shed_history") or {},
                     "blocked_until": backup.get("blocked_until") or {},
+                    "last_restore_attempt": backup.get("last_restore_attempt"),
                     "shed": backup.get("shed") or [],  # loads it had switched off and not back on
                     # a different contract power: the thresholds suggested for it
                     "thresholds": backup.get("thresholds") if same_contract else self._default_thresholds,
@@ -214,6 +216,8 @@ class PowerControlEngine:
         self.shed = [i for i in data.get("shed", []) if isinstance(i, dict) and i.get("entity_id")]
         self.shed_history = {k: v for k, v in (data.get("shed_history") or {}).items() if k in self.settings.loads}
         self.blocked_until = {k: v for k, v in (data.get("blocked_until") or {}).items() if k in self.settings.loads}
+        if last_restore := data.get("last_restore_attempt"):
+            self.last_restore_attempt = dt_util.parse_datetime(last_restore)
         if deadline := data.get("deadline"):
             self.deadline = dt_util.parse_datetime(deadline)
         self._warned = bool(data.get("warned"))
@@ -274,6 +278,7 @@ class PowerControlEngine:
             "shed": self.shed,
             "shed_history": self.shed_history,
             "blocked_until": self.blocked_until,
+            "last_restore_attempt": self.last_restore_attempt.isoformat() if self.last_restore_attempt else None,
             "deadline": self.deadline.isoformat() if self.deadline else None,
             "warned": self._warned,
             "last_event": self.last_event,
@@ -289,6 +294,7 @@ class PowerControlEngine:
             "shed": self.shed,
             "shed_history": self.shed_history,
             "blocked_until": self.blocked_until,
+            "last_restore_attempt": self.last_restore_attempt.isoformat() if self.last_restore_attempt else None,
             "thresholds": self._thresholds(),
             "switches": self._switches(),
         }
@@ -344,21 +350,36 @@ class PowerControlEngine:
 
     def _record_shed(self, entity_id: str, now: datetime) -> None:
         s = self.settings
-        cutoff = now - timedelta(seconds=s.flap_window_seconds)
+        protection = s.load_protection.get(entity_id, {})
+        window = protection.get("flap_window_seconds", s.flap_window_seconds)
+        maximum = protection.get("flap_max_sheds", s.flap_max_sheds)
+        block = protection.get("flap_block_seconds", s.flap_block_seconds)
+        cutoff = now - timedelta(seconds=window)
         history = self.shed_history.setdefault(entity_id, [])
         history[:] = [v for v in history if (stamp := dt_util.parse_datetime(v)) and stamp >= cutoff]
         history.append(now.isoformat())
-        if s.flap_max_sheds > 0 and len(history) >= s.flap_max_sheds:
-            self.blocked_until[entity_id] = (now + timedelta(seconds=s.flap_block_seconds)).isoformat()
+        if maximum > 0 and len(history) >= maximum:
+            self.blocked_until[entity_id] = (now + timedelta(seconds=block)).isoformat()
 
     def _restore_blocked(self, entity_id: str, item: dict[str, Any]) -> bool:
         now = dt_util.utcnow()
         minimum = self.settings.load_protection.get(entity_id, {}).get("min_off_seconds", self.settings.min_off_seconds)
-        at = dt_util.parse_datetime(item.get("at") or "")
+        at = dt_util.parse_datetime(item["at"]) if item.get("at") else None
         if minimum > 0 and (at is None or (now - at).total_seconds() < minimum):
             return True
-        until = dt_util.parse_datetime(self.blocked_until.get(entity_id, ""))
-        return until is not None and now < until
+        return self._active_lockout(entity_id) is not None
+
+    def _active_lockout(self, entity_id: str) -> str | None:
+        value = self.blocked_until.get(entity_id)
+        until = dt_util.parse_datetime(value) if value else None
+        return value if until and dt_util.utcnow() < until else None
+
+    def _meter_reported_after_restore(self) -> bool:
+        """Never restore another load on the same meter reading as a prior attempt."""
+        state = self.hass.states.get(self.settings.meter)
+        return self.last_restore_attempt is None or (
+            state is not None and state.last_reported > self.last_restore_attempt
+        )
 
     def resolve_sensor(self, entity_id: str) -> str | None:
         """Power sensor of a load: the one chosen in the options, or found on its device.
@@ -392,7 +413,8 @@ class PowerControlEngine:
             return False
         power = self.load_power(entity_id)
         if power is not None:
-            return power >= self.settings.min_active_w
+            minimum = self.settings.load_protection.get(entity_id, {}).get("min_active_w", self.settings.min_active_w)
+            return power >= minimum
         return True
 
     def _shed_ids(self) -> set[str]:
@@ -651,8 +673,14 @@ class PowerControlEngine:
                     self.shed.append(item)
                     await self._store.async_save(self._data())
                     self._save()
+                    if not self.enabled or self._read_meter() is None:
+                        if item in self.shed:
+                            self.shed.remove(item)
+                        self._save()
+                        break
                     if not await self._async_turn_off(entity_id):
-                        self.shed.remove(item)
+                        if item in self.shed:
+                            self.shed.remove(item)
                         self._save()
                         self._failed.add(entity_id)
                         continue
@@ -671,6 +699,9 @@ class PowerControlEngine:
                     details["confirmed"] = self._confirmed_off(entity_id)
                     if not details["confirmed"]:
                         msg = self.notifier.text("shed_unconfirmed", load=name)
+                    if lockout := self._active_lockout(entity_id):
+                        details["blocked_until"] = lockout
+                        msg += " " + self.notifier.text("flap_lockout", load=name)
                     self._record(msg)
                     batch.append(details)
                     self._send(EVENT_SHED, msg, critical=urgent, details=details)
@@ -692,6 +723,7 @@ class PowerControlEngine:
             s = self.settings
             skipped: list[str] = []
             batch: list[dict[str, Any]] = []
+            projected_floor: float | None = None
             try:
                 for item in reversed(self.shed.copy()):
                     if not (force or self.enabled):
@@ -716,16 +748,30 @@ class PowerControlEngine:
                         continue
                     power = self._read_meter()
                     expected = self.expected_power(entity_id, item.get("power"))
-                    if power is None or (not force and power >= s.restore_w):
+                    if power is None or not self._meter_reported_after_restore():
+                        break
+                    power = max(power, projected_floor) if projected_floor is not None else power
+                    if not force and power >= s.restore_w:
                         break
                     if expected is None or power + expected >= s.shed_w:
                         continue
-                    if not await self._async_turn_on(entity_id, item.get("state") or {}):
-                        continue
+                    # Persist the command time before switching on, including across restart.
+                    # Even a failed or delayed command can have reached the device.
+                    self.last_restore_attempt = dt_util.utcnow()
+                    await self._store.async_save(self._data())
+                    if not force and not self.enabled:
+                        break
+                    accepted = await self._async_turn_on(entity_id, item.get("state") or {})
+                    projected_floor = power + expected
                     await asyncio.sleep(s.shed_interval)
-                    if not self._is_on(self.hass.states.get(entity_id)):
+                    if not accepted or not self._is_on(self.hass.states.get(entity_id)):
                         # Keep the record until the state is confirmed. Do not retry other
                         # restores against an uncertain meter/physical load state.
+                        details = {"entity_id": entity_id, "load_name": item.get("name") or entity_id, "power_w": expected, "confirmed": False}
+                        msg = self.notifier.text("restore_unconfirmed", load=details["load_name"])
+                        batch.append(details)
+                        self._record(msg)
+                        self._send(EVENT_RESTORE, msg, details=details)
                         break
                     if item in self.shed:
                         self.shed.remove(item)
@@ -828,10 +874,11 @@ class PowerControlEngine:
                     "power": round(power) if power is not None else None,
                     "sensor": self.resolve_sensor(entity_id),
                     "active": self.is_active(entity_id),
-                    "switched_off": entity_id in shed,
+                    "switched_off": entity_id in shed and self._confirmed_off(entity_id),
+                    "pending_confirmation": entity_id in shed and not self._confirmed_off(entity_id),
                     "auto_restore": entity_id not in self.settings.no_restore,
                     "expected_w": self.expected_power(entity_id, power),
-                    "blocked_until": self.blocked_until.get(entity_id),
+                    "blocked_until": self._active_lockout(entity_id),
                 }
             )
         return info

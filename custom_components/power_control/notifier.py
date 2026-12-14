@@ -18,6 +18,8 @@ _LOGGER = logging.getLogger(__name__)
 
 TEXTS: dict[str, dict[str, str]] = {
     "nl": {
+        "flap_lockout": "Automatisch herstel van {load} is tijdelijk geblokkeerd door herhaald schakelen.",
+        "restore_unconfirmed": "Opnieuw inschakelen van {load} is niet bevestigd.",
         "shed_unconfirmed": "Uitschakeling van {load} is nog niet bevestigd.",
         "title_warning": "⚡ Hoog elektriciteitsverbruik",
         "title_shed": "⚡ Verbruiker uitgeschakeld",
@@ -27,7 +29,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "warning_noload": "Verbruik {power} W, boven de grens van {shed} W: over {minutes} min begin ik verbruikers uit te schakelen.",
         "shed": "Verbruik {power} W, boven {shed} W: ik heb {load} uitgeschakeld{load_power}.",
         "urgent_warning": "Verbruik {power} W, boven de dringende grens van {urgent} W: als het niet daalt binnen {delay}, schakel ik {load} uit.",
-        "shed_urgent": "Verbruik {power} W, te lang boven {urgent} W: uitschakelcommando voor {load}{load_power}.",
+        "shed_urgent": "Verbruik {power} W, te lang boven {urgent} W: ik heb {load} uitgeschakeld{load_power}.",
         "load_power": " (verbruikte {w} W)",
         "alert": "Verbruik {power} W, boven {shed} W, en er zijn geen verbruikers meer beschikbaar. Schakel zelf iets uit.",
         "restore": "Verbruik gedaald naar {power} W: ik heb {load} opnieuw ingeschakeld.",
@@ -35,6 +37,8 @@ TEXTS: dict[str, dict[str, str]] = {
         "restore_skipped": "{loads}: niet automatisch opnieuw ingeschakeld."
     },
     "it": {
+        "flap_lockout": "Il ripristino automatico di {load} è bloccato temporaneamente per i distacchi ripetuti.",
+        "restore_unconfirmed": "Ripristino di {load} non confermato.",
         "shed_unconfirmed": "Spegnimento di {load} non ancora confermato.",
         "title_warning": "⚡ Consumi elevati",
         "title_shed": "⚡ Carico spento",
@@ -52,6 +56,8 @@ TEXTS: dict[str, dict[str, str]] = {
         "restore_skipped": "{loads}: non riacceso in automatico (escluso dal ripristino).",
     },
     "en": {
+        "flap_lockout": "Automatic restoration of {load} is temporarily blocked due to repeated switching.",
+        "restore_unconfirmed": "Restoration of {load} is not confirmed.",
         "shed_unconfirmed": "Switch-off of {load} is not yet confirmed.",
         "title_warning": "⚡ High consumption",
         "title_shed": "⚡ Load switched off",
@@ -190,6 +196,9 @@ class Notifier:
         message = ((off if kind == "shed" else on) + ", ".join(confirmed) + ".") if confirmed else ""
         if unconfirmed:
             message += (" " if message else "") + unknown + ", ".join(unconfirmed) + "."
+        blocked = [load["load_name"] for load in loads if load.get("blocked_until")]
+        if blocked:
+            message += " " + self.text("flap_lockout", load=", ".join(blocked))
         self.hass.bus.async_fire(BATCH_EVENT, {"type": kind, "loads": loads, "message": message})
         if self.group_voice and kind in self.events and self.voice_enabled and self.voice_players and self.in_voice_window():
             async with self._lock:

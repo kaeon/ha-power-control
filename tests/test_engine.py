@@ -596,3 +596,32 @@ async def test_protection_survives_reload(hass: HomeAssistant, house: House, fre
     await advance(hass, engine, freezer, minutes=60)
     await advance(hass, engine, freezer, seconds=61)
     assert house.on_calls() == [load]
+
+
+async def test_invalid_meter_unit_blocks_actions(hass: HomeAssistant, house: House) -> None:
+    engine = await setup(hass, house, [])
+    hass.states.async_set(METER, "8000", {"unit_of_measurement": "kWh", "device_class": "energy"})
+    await run(hass, engine)
+    assert engine.status == "meter_unavailable"
+    assert engine.power is None
+
+
+async def test_meter_must_report_again_after_restore(hass: HomeAssistant, house: House, freezer: FrozenDateTimeFactory) -> None:
+    first = house.add_plug("first", 1200)
+    second = house.add_plug("second", 1200)
+    house.set_base(3000)
+    engine = await setup(hass, house, [first, second])
+    await advance(hass, engine, freezer, minutes=61)
+    assert house.off_calls() == [first, second]
+    house.set_base(100)
+    await advance(hass, engine, freezer, seconds=61)
+    await advance(hass, engine, freezer, seconds=61)
+    assert house.on_calls() == [second]
+    # The simulated clock has not advanced during the switch call. A new meter
+    # report must arrive before restoring the next device, even though it fits.
+    await advance(hass, engine, freezer, seconds=120)
+    assert house.on_calls() == [second]
+    house.update()
+    await advance(hass, engine, freezer, seconds=61)
+    await advance(hass, engine, freezer, seconds=61)
+    assert house.on_calls() == [second, first]

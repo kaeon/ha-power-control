@@ -187,7 +187,7 @@
       },
       "protection": {
         "title": "Per-load protection",
-        "description": "Optionally set a conservative expected maximum power and minimum off time. Leave empty to use the measured power and global minimum. Unknown power prevents automatic restoration."
+        "description": "Set a conservative expected maximum power and optional overrides for minimum off time, minimum active power and anti-flapping. Blank fields inherit the global settings. Unknown power prevents automatic restoration. Maximum sheds 0 disables anti-flapping for this load."
       }
     },
     "abort": {

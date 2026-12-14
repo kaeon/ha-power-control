@@ -18,7 +18,7 @@ English · Nederlands · Italiano (integration UI and notifications)
 - Native lights, switches, climate, fans, humidifiers, media players, water heaters and input booleans. Climate HVAC mode is restored.
 - Real power sensors or conservative per-device power estimates; automatic sensor discovery when unambiguous. Unknown power blocks restoration.
 - Meter validity and freshness checks; W, kW and mW supported.
-- Configurable minimum off time and anti-flapping lockout; per-device minimum-off and expected-power overrides.
+- Configurable minimum off time and anti-flapping lockout; per-device overrides for minimum off time, minimum active power, anti-flapping and expected power.
 - Persistent shed list, settings and anti-flapping history across normal restarts.
 - Individual events and grouped voice announcements (Piper/Google Nest, Alexa, other TTS speakers).
 - Local notifications, optional phone presence filtering and quiet hours.
@@ -45,12 +45,12 @@ This repository can be installed as a **custom Marketplace repository**; it is n
 1. Select the live household power sensor (not a kWh energy sensor). Contract power only suggests initial thresholds; set suitable thresholds for your installation.
 2. In **Configure → Loads and switch-off order**, choose and reorder loads. The first is switched off first.
 3. Under **Power sensors and automatic restore**, select Powercalc or measured power sensors and mark loads that must remain off.
-4. Under **Per-load protection**, optionally enter a conservative maximum expected W and override minimum off time. For a load without a valid measured power value, enter a maximum estimate if it may restore.
+4. Under **Per-load protection**, optionally enter a conservative maximum expected W and override minimum off time, minimum active power and anti-flapping. For a load without a valid measured power value, enter a maximum estimate if it may restore.
 5. Under **Advanced**, tune the thresholds using the number entities, delays, meter freshness and protections. Defaults: meter age 120 s, minimum off 300 s, 3 sheds in 30 minutes locks restoration for 60 minutes. A meter that only reports changes may need a different age limit.
 6. Under **Notifications**, select phones, TTS, speakers and grouped voice announcements. Choose a Dutch TTS voice for Dutch messages.
 7. Enable the master switch when ready. New installations start disabled.
 
-Normal restore waits below the restore threshold and checks the projected load against the shed threshold. The **Try safe restore now** button bypasses the normal restore delay and lower restore threshold, but not the shed limit, valid meter requirement, minimum off time, lockout or no-restore policy. Ineligible loads do not prevent other eligible loads from restoring.
+Normal restore waits below the restore threshold and checks the projected load against the shed threshold. The **Try safe restore now** button bypasses the normal restore delay and lower restore threshold, but not the shed limit, valid meter requirement, minimum off time, lockout or no-restore policy. Ineligible loads do not prevent other eligible loads from restoring. A fresh meter report is required after each restoration attempt before the next load can be restored; projected demand is reserved conservatively within a restoration pass.
 
 This controls instantaneous power. For Belgian capacity tariff management, a separate quarter-hour power forecast or energy-budget controller is needed; do not treat these thresholds as a direct quarter-hour calculation.
 
@@ -74,7 +74,7 @@ actions:
       message: "{{ trigger.event.data.message }}"
 ```
 
-Replace the example TTS and speaker entity IDs. Each batch contains `type`, `message` and `loads` (entity_id, load_name, power_w, confirmed). Individual `power_control_event` messages have `type`, `title`, `message`, and per-load details when applicable. Confirmation refers to HA-reported entity state, not independent electrical verification. A device that has not confirmed is identified separately.
+Replace the example TTS and speaker entity IDs. Each batch contains `type`, `message` and `loads` (entity_id, load_name, power_w, confirmed). Individual `power_control_event` messages have `type`, `title`, `message`, and per-load details when applicable, including a lockout timestamp when anti-flapping blocks restoration. Confirmation refers to HA-reported entity state, not independent electrical verification. A device that has not confirmed is identified separately.
 
 ## Entities and dashboard
 

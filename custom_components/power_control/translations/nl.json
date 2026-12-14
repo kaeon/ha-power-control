@@ -187,7 +187,7 @@
       },
       "protection": {
         "title": "Beveiliging per verbruiker",
-        "description": "Geef optioneel een conservatief verwacht maximumvermogen en een minimum uitschakeltijd op. Laat leeg om het gemeten vermogen en de globale minimumtijd te gebruiken. Zonder bekend vermogen volgt geen automatisch herstel."
+        "description": "Geef een conservatief verwacht maximumvermogen en eventuele overrides voor minimum uitschakeltijd, minimum actief vermogen en anti-flapping op. Laat velden leeg om de globale instellingen te gebruiken. Zonder bekend vermogen volgt geen automatisch herstel. 0 bij maximum uitschakelingen schakelt anti-flapping voor dit apparaat uit."
       }
     },
     "abort": {

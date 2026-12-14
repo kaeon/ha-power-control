@@ -234,9 +234,10 @@ class PowerControlOptionsFlow(OptionsFlow):
             return self.async_abort(reason="no_loads")
         # Stable entity-ID keys; labels include the unit and setting.
         lang = (self.hass.config.language or "en").split("-")[0]
-        labels = {"nl": ("Verwacht maximumvermogen", "Minimum uitschakeltijd"),
-                  "it": ("Potenza massima prevista", "Tempo minimo spento")}.get(
-                      lang, ("Expected maximum power", "Minimum off time"))
+        labels = {
+            "nl": ("Verwacht maximumvermogen", "Minimum uitschakeltijd", "Minimum actief vermogen", "Maximum uitschakelingen", "Observatieperiode", "Blokkeringsduur"),
+            "it": ("Potenza massima prevista", "Tempo minimo spento", "Potenza minima attiva", "Numero massimo di distacchi", "Finestra di osservazione", "Durata del blocco"),
+        }.get(lang, ("Expected maximum power", "Minimum off time", "Minimum active power", "Maximum sheds", "Observation window", "Lockout duration"))
         keys = {}
         fields = {}
         suggested = {}
@@ -245,6 +246,10 @@ class PowerControlOptionsFlow(OptionsFlow):
             for setting, label, selector in (
                 ("expected_w", labels[0], _number(1, 30000, 1, "W")),
                 ("min_off_seconds", labels[1], _number(0, 86400, 1, "s")),
+                ("min_active_w", labels[2], _number(0, 500, 1, "W")),
+                ("flap_max_sheds", labels[3], _number(0, 20, 1, "")),
+                ("flap_window_seconds", labels[4], _number(60, 86400, 1, "s")),
+                ("flap_block_seconds", labels[5], _number(60, 86400, 1, "s")),
             ):
                 key = f"{entity}: {label}"
                 keys[key] = (entity, setting)

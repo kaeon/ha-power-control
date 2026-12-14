@@ -187,7 +187,7 @@
       },
       "protection": {
         "title": "Protezione per carico",
-        "description": "Imposta facoltativamente la potenza massima prevista e il tempo minimo spento. Senza una stima di potenza valida il carico non viene riacceso automaticamente."
+        "description": "Imposta la potenza massima prevista e le eventuali eccezioni ai limiti globali: tempo minimo spento, potenza minima attiva e protezione dai distacchi ripetuti. Senza una stima valida non avviene il ripristino automatico. 0 distacchi disattiva la protezione per il carico."
       }
     },
     "abort": {
