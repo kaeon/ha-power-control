@@ -1,0 +1,208 @@
+{
+  "config": {
+    "abort": {
+      "already_configured": "Power Control is al ingesteld.",
+      "single_instance_allowed": "Power Control is al ingesteld."
+    },
+    "error": {
+      "meter_not_found": "Deze sensor bestaat niet."
+    },
+    "step": {
+      "user": {
+        "data": {
+          "contract_kw": "Contractvermogen",
+          "meter": "Vermogensmeter van de woning",
+          "restore_previous": "Vorige configuratie herstellen"
+        },
+        "data_description": {
+          "contract_kw": "Het vermogen van je elektriciteitsaansluiting (bijv. 3 kW). Dit geeft voorgestelde drempels: uitschakelen +10%, dringend +30%, herstellen 93%. Pas ze nadien aan.",
+          "meter": "Actueel vermogen van de hele woning in W, kW of mW (geen energie in kWh).",
+          "restore_previous": "Vorige configuratie gevonden: verbruikers ({loads}), vermogenssensoren, meldingen, drempels en schakelaars. Zet uit om opnieuw te beginnen."
+        },
+        "description": "Power Control bewaakt het vermogen van je woning en schakelt verbruikers in de gekozen volgorde uit. Zodra er voldoende vermogen beschikbaar is, worden toegestane verbruikers opnieuw ingeschakeld.\n\nKies na de installatie de verbruikers, sensoren, beveiliging en meldingen via Configureren. Schakel daarna de regeling in.",
+        "title": "Power Control"
+      }
+    }
+  },
+  "entity": {
+    "button": {
+      "forget_loads_off": {
+        "name": "Uitgeschakelde verbruikers vergeten"
+      },
+      "restore_now": {
+        "name": "Nu veilig proberen te herstellen"
+      }
+    },
+    "number": {
+      "restore_threshold": {
+        "name": "Hersteldrempel"
+      },
+      "shed_delay": {
+        "name": "Uitschakelvertraging"
+      },
+      "shed_threshold": {
+        "name": "Uitschakeldrempel"
+      },
+      "urgent_threshold": {
+        "name": "Dringende drempel"
+      }
+    },
+    "sensor": {
+      "headroom": {
+        "name": "Beschikbaar vermogen"
+      },
+      "last_event": {
+        "name": "Laatste gebeurtenis"
+      },
+      "loads_off": {
+        "name": "Uitgeschakelde verbruikers"
+      },
+      "shed_at": {
+        "name": "Uitschakelen om"
+      },
+      "status": {
+        "name": "Status",
+        "state": {
+          "disabled": "Uitgeschakeld",
+          "loads_off": "Verbruikers uitgeschakeld",
+          "meter_unavailable": "Meter niet beschikbaar",
+          "ok": "OK",
+          "over_threshold": "Boven de drempel",
+          "restoring": "Opnieuw inschakelen",
+          "shedding": "Uitschakelen",
+          "warning": "Uitschakeling aangekondigd"
+        }
+      }
+    },
+    "switch": {
+      "enabled": {
+        "name": "Vermogensregeling"
+      },
+      "push_notifications": {
+        "name": "Telefoonmeldingen"
+      },
+      "voice_notifications": {
+        "name": "Gesproken meldingen"
+      }
+    }
+  },
+  "exceptions": {
+    "invalid_thresholds": {
+      "message": "De drempels moeten in deze volgorde staan: herstellen ({restore} W) < uitschakelen ({shed} W) < dringend ({urgent} W)."
+    }
+  },
+  "options": {
+    "step": {
+      "advanced": {
+        "data": {
+          "cancel_delay": "Aftellen annuleren na",
+          "meter": "Vermogensmeter van de woning",
+          "min_active_w": "Negeer verbruikers onder",
+          "restore_delay": "Wachttijd vóór herstel",
+          "shed_interval": "Pauze tussen twee verbruikers",
+          "urgent_delay": "Dringende drempel: uitschakelen na",
+          "warning_minutes": "Waarschuwing vóór uitschakelen",
+          "meter_max_age": "Maximale ouderdom meterwaarde",
+          "min_off_seconds": "Standaard minimum uitschakeltijd",
+          "flap_max_sheds": "Maximum uitschakelingen per periode",
+          "flap_window_seconds": "Observatieperiode",
+          "flap_block_seconds": "Blokkeringsduur automatisch herstel"
+        },
+        "data_description": {
+          "cancel_delay": "Hoe lang het vermogen onder de uitschakeldrempel moet blijven om het aftellen te annuleren.",
+          "min_active_w": "Verbruikers die aanstaan maar minder vermogen vragen worden overgeslagen.",
+          "restore_delay": "Hoe lang het vermogen onder de hersteldrempel moet blijven voor herstel.",
+          "shed_interval": "Tijd voor de meter en apparaten om hun toestand bij te werken na schakelen.",
+          "urgent_delay": "Boven de dringende drempel volgt een waarschuwing; uitschakelen gebeurt pas als het vermogen gedurende deze tijd boven de drempel blijft.",
+          "warning_minutes": "Aantal minuten vóór uitschakeling waarop de waarschuwing wordt verstuurd.",
+          "meter": "Sensor met het actuele vermogen van de woning (W, kW of mW).",
+          "meter_max_age": "Geen automatische acties als de meter zo lang niet gerapporteerd heeft. 0 schakelt deze controle uit; alleen gebruiken bij sensoren die onveranderde waarden niet rapporteren.",
+          "min_off_seconds": "Minimumtijd uitgeschakeld voor herstel. Per verbruiker te overschrijven.",
+          "flap_max_sheds": "Blokkeer herstel na dit aantal afschakelingen. 0 schakelt anti-flapping uit.",
+          "flap_window_seconds": "Tijdsvenster waarin afschakelingen worden geteld.",
+          "flap_block_seconds": "Hoe lang automatisch herstel geblokkeerd blijft."
+        },
+        "title": "Geavanceerd",
+        "description": "Stel drempels, wachttijden en bescherming tegen herhaald schakelen in."
+      },
+      "init": {
+        "title": "Power Control-instellingen",
+        "description": "Elke sectie wordt opgeslagen zodra je bevestigt.\n\nAanbevolen volgorde: Verbruikers → Vermogenssensoren → Beveiliging → Meldingen.",
+        "menu_options": {
+          "loads": "Verbruikers en uitschakelvolgorde",
+          "sensors": "Vermogenssensoren en automatisch herstel",
+          "protection": "Beveiliging per verbruiker",
+          "notifications": "Meldingen",
+          "presence": "Aanwezigheid thuis",
+          "advanced": "Geavanceerd"
+        }
+      },
+      "loads": {
+        "title": "Verbruikers en uitschakelvolgorde",
+        "description": "Kies welke apparaten Power Control mag uitschakelen: schakelaars, verlichting, verwarming, airco, ventilatoren enz.",
+        "data": {
+          "loads": "Verbruikers"
+        },
+        "data_description": {
+          "loads": "Sleep om de volgorde te wijzigen. Het eerste apparaat wordt als eerste uitgeschakeld en als laatste voor herstel overwogen."
+        }
+      },
+      "notifications": {
+        "title": "Meldingen",
+        "description": "Kies hoe Power Control meldingen verstuurt. Elke melding verschijnt ook als power_control_event; gegroepeerde acties als power_control_batch.",
+        "data": {
+          "notify_events": "Melden wanneer",
+          "notify_only_home": "Alleen aan personen thuis",
+          "notify_services": "Telefoons en meldingsdiensten",
+          "tts_entity": "Tekst-naar-spraak (niet-Alexa)",
+          "voice_end": "Gesproken meldingen tot",
+          "voice_players": "Speakers voor gesproken meldingen",
+          "voice_start": "Gesproken meldingen vanaf",
+          "group_voice": "Gesproken meldingen groeperen"
+        },
+        "data_description": {
+          "notify_only_home": "Sla telefoons over wanneer hun eigenaar niet thuis is. Configureer aanwezigheid in het aparte menu.",
+          "voice_players": "Alexa gebruikt Alexa Media Player; andere speakers hebben een TTS-engine nodig.",
+          "notify_services": "Telefoons met de Companion-app verschijnen als notify.mobile_app_naam; andere meldingsdiensten worden ook ondersteund.",
+          "notify_events": "Welke gebeurtenissen een melding versturen.",
+          "tts_entity": "Voor niet-Alexa-speakers, bijvoorbeeld Google Nest met Piper.",
+          "voice_start": "Gesproken meldingen volgen deze tijdsperiode; telefoonmeldingen niet.",
+          "voice_end": "Gelijk aan de begintijd betekent altijd.",
+          "group_voice": "Eén gesproken melding aan het einde van een afschakel- of herstelronde."
+        }
+      },
+      "sensors": {
+        "title": "Vermogenssensoren en automatisch herstel",
+        "description": "Kies de vermogenssensor per verbruiker. Laat leeg om de automatisch gedetecteerde sensor te gebruiken:\n{auto}\n\nBij een stekkerdoos met één gezamenlijke meter is automatische detectie niet mogelijk.",
+        "data": {
+          "no_restore": "Deze verbruikers nooit automatisch opnieuw inschakelen"
+        },
+        "data_description": {
+          "no_restore": "Power Control schakelt deze verbruikers indien nodig uit, maar schakelt ze niet opnieuw in."
+        }
+      },
+      "presence": {
+        "title": "Aanwezigheid thuis",
+        "description": "Alleen gebruikt als 'Alleen aan personen thuis' actief is.\n\nKies per telefoon een persoon, device tracker, binaire sensor of input_boolean die thuis aangeeft.\n\nLaat leeg om automatische detectie te gebruiken:\n{auto}\n\nZonder aanwezigheidssensor ontvangt de telefoon altijd meldingen."
+      },
+      "protection": {
+        "title": "Beveiliging per verbruiker",
+        "description": "Geef optioneel een conservatief verwacht maximumvermogen en een minimum uitschakeltijd op. Laat leeg om het gemeten vermogen en de globale minimumtijd te gebruiken. Zonder bekend vermogen volgt geen automatisch herstel."
+      }
+    },
+    "abort": {
+      "no_loads": "Kies eerst de verbruikers en hun volgorde.",
+      "no_phones": "Kies eerst de telefoons bij Meldingen."
+    }
+  },
+  "selector": {
+    "events": {
+      "options": {
+        "alert": "Geen verbruikers meer om uit te schakelen",
+        "restore": "Verbruiker opnieuw ingeschakeld",
+        "shed": "Verbruiker uitgeschakeld",
+        "warning": "Waarschuwing vóór uitschakeling"
+      }
+    }
+  }
+}

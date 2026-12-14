@@ -30,7 +30,7 @@
         "name": "Forget switched-off loads"
       },
       "restore_now": {
-        "name": "Switch loads back on now"
+        "name": "Try safe restore now"
       }
     },
     "number": {

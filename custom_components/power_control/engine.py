@@ -494,9 +494,10 @@ class PowerControlEngine:
         if power is None:
             # Never act on a missing reading: 'unavailable' must not look like 0 W.
             self._over_since = self._urgent_since = self._below_since = self._restore_since = None
-            self.deadline = None
-            self._warned = False
-            self._save()
+            if self.deadline is not None:
+                self.deadline = None
+                self._warned = False
+                self._save()
             self._update_status()
             return
 
@@ -665,10 +666,12 @@ class PowerControlEngine:
                         load=name,
                         load_power=round(load_power) if load_power is not None else None,
                     )
-                    self._record(msg)
                     self._notify_listeners()
                     await asyncio.sleep(s.shed_interval)
                     details["confirmed"] = self._confirmed_off(entity_id)
+                    if not details["confirmed"]:
+                        msg = self.notifier.text("shed_unconfirmed", load=name)
+                    self._record(msg)
                     batch.append(details)
                     self._send(EVENT_SHED, msg, critical=urgent, details=details)
             finally:
@@ -691,8 +694,10 @@ class PowerControlEngine:
             batch: list[dict[str, Any]] = []
             try:
                 for item in reversed(self.shed.copy()):
-                    if not (force or self.enabled) or item not in self.shed:
+                    if not (force or self.enabled):
                         break
+                    if item not in self.shed:
+                        continue
                     entity_id = item["entity_id"]
                     state = self.hass.states.get(entity_id)
                     if entity_id in s.no_restore or entity_id not in s.loads:

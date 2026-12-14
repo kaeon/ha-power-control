@@ -18,13 +18,14 @@ _LOGGER = logging.getLogger(__name__)
 
 TEXTS: dict[str, dict[str, str]] = {
     "nl": {
+        "shed_unconfirmed": "Uitschakeling van {load} is nog niet bevestigd.",
         "title_warning": "⚡ Hoog elektriciteitsverbruik",
         "title_shed": "⚡ Verbruiker uitgeschakeld",
         "title_restore": "✅ Verbruik opnieuw normaal",
         "title_alert": "🚨 Risico op overbelasting",
         "warning": "Verbruik {power} W, boven de grens van {shed} W: over {minutes} min schakel ik {load} uit.",
         "warning_noload": "Verbruik {power} W, boven de grens van {shed} W: over {minutes} min begin ik verbruikers uit te schakelen.",
-        "shed": "Verbruik {power} W, boven {shed} W: uitschakelcommando voor {load}{load_power}.",
+        "shed": "Verbruik {power} W, boven {shed} W: ik heb {load} uitgeschakeld{load_power}.",
         "urgent_warning": "Verbruik {power} W, boven de dringende grens van {urgent} W: als het niet daalt binnen {delay}, schakel ik {load} uit.",
         "shed_urgent": "Verbruik {power} W, te lang boven {urgent} W: uitschakelcommando voor {load}{load_power}.",
         "load_power": " (verbruikte {w} W)",
@@ -34,6 +35,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "restore_skipped": "{loads}: niet automatisch opnieuw ingeschakeld."
     },
     "it": {
+        "shed_unconfirmed": "Spegnimento di {load} non ancora confermato.",
         "title_warning": "⚡ Consumi elevati",
         "title_shed": "⚡ Carico spento",
         "title_restore": "✅ Consumi normali",
@@ -50,6 +52,7 @@ TEXTS: dict[str, dict[str, str]] = {
         "restore_skipped": "{loads}: non riacceso in automatico (escluso dal ripristino).",
     },
     "en": {
+        "shed_unconfirmed": "Switch-off of {load} is not yet confirmed.",
         "title_warning": "⚡ High consumption",
         "title_shed": "⚡ Load switched off",
         "title_restore": "✅ Consumption back to normal",
