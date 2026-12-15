@@ -12,12 +12,34 @@ from homeassistant.core import HomeAssistant, State
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util, slugify
 
-from .const import BUS_EVENT, SERVICE_TIMEOUT
+from .const import BATCH_EVENT, BUS_EVENT, SERVICE_TIMEOUT
 
 _LOGGER = logging.getLogger(__name__)
 
 TEXTS: dict[str, dict[str, str]] = {
+    "nl": {
+        "flap_lockout": "Automatisch herstel van {load} is tijdelijk geblokkeerd door herhaald schakelen.",
+        "restore_unconfirmed": "Opnieuw inschakelen van {load} is niet bevestigd.",
+        "shed_unconfirmed": "Uitschakeling van {load} is nog niet bevestigd.",
+        "title_warning": "⚡ Hoog elektriciteitsverbruik",
+        "title_shed": "⚡ Verbruiker uitgeschakeld",
+        "title_restore": "✅ Verbruik opnieuw normaal",
+        "title_alert": "🚨 Risico op overbelasting",
+        "warning": "Verbruik {power} W, boven de grens van {shed} W: over {minutes} min schakel ik {load} uit.",
+        "warning_noload": "Verbruik {power} W, boven de grens van {shed} W: over {minutes} min begin ik verbruikers uit te schakelen.",
+        "shed": "Verbruik {power} W, boven {shed} W: ik heb {load} uitgeschakeld{load_power}.",
+        "urgent_warning": "Verbruik {power} W, boven de dringende grens van {urgent} W: als het niet daalt binnen {delay}, schakel ik {load} uit.",
+        "shed_urgent": "Verbruik {power} W, te lang boven {urgent} W: ik heb {load} uitgeschakeld{load_power}.",
+        "load_power": " (verbruikte {w} W)",
+        "alert": "Verbruik {power} W, boven {shed} W, en er zijn geen verbruikers meer beschikbaar. Schakel zelf iets uit.",
+        "restore": "Verbruik gedaald naar {power} W: ik heb {load} opnieuw ingeschakeld.",
+        "restore_all": "Verbruik gedaald naar {power} W: ik heb {load} opnieuw ingeschakeld. Alle te herstellen verbruikers zijn weer ingeschakeld.",
+        "restore_skipped": "{loads}: niet automatisch opnieuw ingeschakeld."
+    },
     "it": {
+        "flap_lockout": "Il ripristino automatico di {load} è bloccato temporaneamente per i distacchi ripetuti.",
+        "restore_unconfirmed": "Ripristino di {load} non confermato.",
+        "shed_unconfirmed": "Spegnimento di {load} non ancora confermato.",
         "title_warning": "⚡ Consumi elevati",
         "title_shed": "⚡ Carico spento",
         "title_restore": "✅ Consumi normali",
@@ -34,6 +56,9 @@ TEXTS: dict[str, dict[str, str]] = {
         "restore_skipped": "{loads}: non riacceso in automatico (escluso dal ripristino).",
     },
     "en": {
+        "flap_lockout": "Automatic restoration of {load} is temporarily blocked due to repeated switching.",
+        "restore_unconfirmed": "Restoration of {load} is not confirmed.",
+        "shed_unconfirmed": "Switch-off of {load} is not yet confirmed.",
         "title_warning": "⚡ High consumption",
         "title_shed": "⚡ Load switched off",
         "title_restore": "✅ Consumption back to normal",
@@ -113,6 +138,7 @@ class Notifier:
         voice_start: str | None,
         voice_end: str | None,
         events: list[str],
+        group_voice: bool = False,
     ) -> None:
         self.hass = hass
         self.services = services
@@ -123,13 +149,15 @@ class Notifier:
         self.voice_start = _parse_time(voice_start, time(9, 0))
         self.voice_end = _parse_time(voice_end, time(22, 0))
         self.events = set(events)
+        self.group_voice = group_voice
         self.push_enabled = True
         self.voice_enabled = True
         self._lock = asyncio.Lock()  # one message at a time, in order
 
     # ------------------------------------------------------------------ texts
     def _lang(self) -> str:
-        return "it" if (self.hass.config.language or "").lower().startswith("it") else "en"
+        lang = (self.hass.config.language or "en").lower().split("-")[0]
+        return lang if lang in TEXTS else "en"
 
     def text(self, key: str, **values: Any) -> str:
         texts = TEXTS[self._lang()]
@@ -146,16 +174,37 @@ class Notifier:
         return TEXTS[self._lang()][KIND_TITLE[kind]]
 
     # ------------------------------------------------------------------ sending
-    async def async_send(self, kind: str, message: str, *, critical: bool = False) -> None:
+    async def async_send(self, kind: str, message: str, *, critical: bool = False, details: dict[str, Any] | None = None) -> None:
         """Fire the bus event and send the enabled notifications. Never raises."""
         title = self.title(kind)
-        self.hass.bus.async_fire(BUS_EVENT, {"type": kind, "title": title, "message": message})
+        self.hass.bus.async_fire(BUS_EVENT, {"type": kind, "title": title, "message": message, **(details or {})})
         if kind not in self.events:
             return
         async with self._lock:
-            await self._async_deliver(title, message, critical)
+            await self._async_deliver(title, message, critical, speak=not (self.group_voice and details is not None))
 
-    async def _async_deliver(self, title: str, message: str, critical: bool) -> None:
+    async def async_batch(self, kind: str, loads: list[dict[str, Any]]) -> None:
+        """One voice announcement per shedding/restoration pass, with verified states only."""
+        confirmed = [load["load_name"] for load in loads if load.get("confirmed")]
+        unconfirmed = [load["load_name"] for load in loads if not load.get("confirmed")]
+        texts = {
+            "en": ("I switched off: ", "I switched back on: ", "Not confirmed: "),
+            "nl": ("Ik heb uitgeschakeld: ", "Ik heb opnieuw ingeschakeld: ", "Niet bevestigd: "),
+            "it": ("Ho spento: ", "Ho riacceso: ", "Non confermato: "),
+        }
+        off, on, unknown = texts[self._lang()]
+        message = ((off if kind == "shed" else on) + ", ".join(confirmed) + ".") if confirmed else ""
+        if unconfirmed:
+            message += (" " if message else "") + unknown + ", ".join(unconfirmed) + "."
+        blocked = [load["load_name"] for load in loads if load.get("blocked_until")]
+        if blocked:
+            message += " " + self.text("flap_lockout", load=", ".join(blocked))
+        self.hass.bus.async_fire(BATCH_EVENT, {"type": kind, "loads": loads, "message": message})
+        if self.group_voice and kind in self.events and self.voice_enabled and self.voice_players and self.in_voice_window():
+            async with self._lock:
+                await self._async_speak(message)
+
+    async def _async_deliver(self, title: str, message: str, critical: bool, *, speak: bool = True) -> None:
         if self.push_enabled:
             for service in self.services:
                 if self.only_home and not self.is_home(service):
@@ -175,7 +224,7 @@ class Notifier:
                         },
                     },
                 )
-        if self.voice_enabled and self.voice_players and self.in_voice_window():
+        if speak and self.voice_enabled and self.voice_players and self.in_voice_window():
             await self._async_speak(message)
 
     async def _async_speak(self, message: str) -> None:

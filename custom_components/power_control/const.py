@@ -103,3 +103,15 @@ def default_thresholds(contract_kw: float) -> dict[str, float]:
         "urgent": round(watt * 1.30 / 50) * 50,  # 3 kW -> 3900 W
         "restore": round(watt * 0.93 / 50) * 50,  # 3 kW -> 2800 W
     }
+
+# Restore protection defaults (seconds unless otherwise stated)
+PROTECTION_DEFAULTS = {
+    "meter_max_age": 120,
+    "min_off_seconds": 300,
+    "flap_max_sheds": 3,
+    "flap_window_seconds": 1800,
+    "flap_block_seconds": 3600
+}
+CONF_LOAD_PROTECTION: Final = "load_protection"
+CONF_GROUP_VOICE: Final = "group_voice"
+BATCH_EVENT: Final = "power_control_batch"

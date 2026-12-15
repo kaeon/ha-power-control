@@ -149,7 +149,7 @@
                   target:
                     entity_id: button.power_control_restore_now
                   confirmation:
-                    text: Riaccendo subito tutti i carichi spenti, anche se i consumi sono ancora alti. Continuare?
+                    text: Provo a riaccendere i carichi rispettando il limite di potenza e le protezioni. Continuare?
               - type: button
                 name: Dimentica i carichi spenti
                 icon: mdi:playlist-remove

@@ -8,7 +8,7 @@ from typing import Any
 
 from freezegun.api import FrozenDateTimeFactory
 import pytest
-from pytest_homeassistant_custom_component.common import (
+from pytest_homeassistant.common import (
     MockConfigEntry,
     async_fire_time_changed,
     mock_restore_cache_with_extra_data,
@@ -30,6 +30,8 @@ FAST = {
     "cancel_delay": 60,
     "warning_minutes": 2,
     "min_active_w": 15,
+    "meter_max_age": 0,
+    "min_off_seconds": 0,
     "notify_services": ["mobile_app_phone_luca"],
     "notify_only_home": False,
     "notify_events": ["warning", "shed", "restore", "alert"],
@@ -227,7 +229,7 @@ async def test_excluded_load_is_not_switched_back_on(
 async def test_climate_gets_its_mode_back(hass: HomeAssistant, house: House, freezer: FrozenDateTimeFactory) -> None:
     ac = house.add_climate("condizionatore", 1200, mode="heat")
     house.set_base(2500)
-    engine = await setup(hass, house, [ac])
+    engine = await setup(hass, house, [ac], load_protection={ac: {"expected_w": 1200}})
     await advance(hass, engine, freezer, minutes=61)
     assert house.off_calls() == [ac]
     house.set_base(800)
@@ -285,6 +287,10 @@ async def test_restore_now_button(hass: HomeAssistant, house: House, freezer: Fr
     engine = await setup(hass, house, [washer])
     await advance(hass, engine, freezer, minutes=61)
     entity_id = "button.power_control_restore_now"
+    await hass.services.async_call("button", "press", {"entity_id": entity_id}, blocking=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert house.on_calls() == []  # insufficient headroom even for manual restore
+    house.set_base(300)
     await hass.services.async_call("button", "press", {"entity_id": entity_id}, blocking=True)
     await hass.async_block_till_done(wait_background_tasks=True)
     assert house.on_calls() == [washer]
@@ -550,3 +556,72 @@ async def test_urgent_warning_not_sent_with_nothing_to_switch_off(
     assert house.notifications == []
     await advance(hass, engine, freezer, seconds=61)
     assert [d["title"] for _, d in house.notifications] == ["🚨 Risk of power cut"]
+
+
+async def test_unknown_power_blocks_restore(hass: HomeAssistant, house: House, freezer: FrozenDateTimeFactory) -> None:
+    load = house.add_plug("unmetered", 2000, with_sensor=False)
+    house.set_base(1800)
+    engine = await setup(hass, house, [load], restore_delay=0)
+    await advance(hass, engine, freezer, minutes=61)
+    house.set_base(300)
+    await advance(hass, engine, freezer, seconds=61)
+    assert house.off_calls() == [load]
+    assert house.on_calls() == []
+    assert len(engine.shed) == 1
+
+
+async def test_stale_meter_blocks_actions(hass: HomeAssistant, house: House, freezer: FrozenDateTimeFactory) -> None:
+    load = house.add_plug("heater", 2000)
+    house.set_base(1800)
+    engine = await setup(hass, house, [load], meter_max_age=30)
+    await advance(hass, engine, freezer, minutes=61)
+    assert engine.status == "meter_unavailable"
+    assert house.off_calls() == []
+
+
+async def test_protection_survives_reload(hass: HomeAssistant, house: House, freezer: FrozenDateTimeFactory) -> None:
+    load = house.add_plug("heater", 2000)
+    house.set_base(1800)
+    engine = await setup(hass, house, [load], flap_max_sheds=1, flap_block_seconds=3600, min_off_seconds=300)
+    await advance(hass, engine, freezer, minutes=61)
+    assert load in engine.blocked_until
+    entry = engine.entry
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    engine = entry.runtime_data
+    assert load in engine.blocked_until
+    house.set_base(300)
+    await advance(hass, engine, freezer, minutes=10)
+    assert house.on_calls() == []
+    await advance(hass, engine, freezer, minutes=60)
+    await advance(hass, engine, freezer, seconds=61)
+    assert house.on_calls() == [load]
+
+
+async def test_invalid_meter_unit_blocks_actions(hass: HomeAssistant, house: House) -> None:
+    engine = await setup(hass, house, [])
+    hass.states.async_set(METER, "8000", {"unit_of_measurement": "kWh", "device_class": "energy"})
+    await run(hass, engine)
+    assert engine.status == "meter_unavailable"
+    assert engine.power is None
+
+
+async def test_meter_must_report_again_after_restore(hass: HomeAssistant, house: House, freezer: FrozenDateTimeFactory) -> None:
+    first = house.add_plug("first", 1200)
+    second = house.add_plug("second", 1200)
+    house.set_base(3000)
+    engine = await setup(hass, house, [first, second])
+    await advance(hass, engine, freezer, minutes=61)
+    assert house.off_calls() == [first, second]
+    house.set_base(100)
+    await advance(hass, engine, freezer, seconds=61)
+    await advance(hass, engine, freezer, seconds=61)
+    assert house.on_calls() == [second]
+    # The simulated clock has not advanced during the switch call. A new meter
+    # report must arrive before restoring the next device, even though it fits.
+    await advance(hass, engine, freezer, seconds=120)
+    assert house.on_calls() == [second]
+    house.update()
+    await advance(hass, engine, freezer, seconds=61)
+    await advance(hass, engine, freezer, seconds=61)
+    assert house.on_calls() == [second, first]

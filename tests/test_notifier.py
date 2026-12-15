@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 from freezegun.api import FrozenDateTimeFactory
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
+from pytest_homeassistant.common import MockConfigEntry, async_mock_service
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
@@ -108,3 +108,22 @@ async def test_no_presence_sensor_always_notifies(hass: HomeAssistant) -> None:
     assert notifier.presence_entities("mobile_app_unknown_phone") == []
     await notifier.async_send("shed", "x")
     assert len(calls) == 1
+
+
+async def test_dutch_grouped_voice(hass: HomeAssistant, freezer: FrozenDateTimeFactory) -> None:
+    hass.config.language = "nl"
+    tts = async_mock_service(hass, "tts", "speak")
+    notifier = _notifier(hass, voice_players=["media_player.nest"], tts_entity="tts.piper",
+                         group_voice=True, voice_start="00:00:00", voice_end="00:00:00")
+    events = []
+    hass.bus.async_listen("power_control_batch", lambda event: events.append(event.data))
+    await notifier.async_send("shed", "Uit", details={"entity_id": "light.a"})
+    assert not tts
+    await notifier.async_batch("shed", [
+        {"load_name": "Garage", "confirmed": True},
+        {"load_name": "Buiten", "confirmed": True},
+    ])
+    await hass.async_block_till_done()
+    assert len(tts) == 1
+    assert tts[0].data["message"] == "Ik heb uitgeschakeld: Garage, Buiten."
+    assert events[0]["type"] == "shed"

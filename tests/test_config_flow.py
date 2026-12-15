@@ -322,3 +322,21 @@ async def test_restore_with_another_contract_suggests_new_thresholds(hass: HomeA
     assert entry.options["loads"] == [washer]
     engine = entry.runtime_data
     assert (engine.settings.shed_w, engine.settings.urgent_w, engine.settings.restore_w) == (4950, 5850, 4200)
+
+
+async def test_per_load_protection(hass: HomeAssistant) -> None:
+    house = await _house(hass)
+    heater = house.add_plug("heater", 2000)
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+    await hass.config_entries.flow.async_configure(result["flow_id"], {"meter": METER, "contract_kw": 3})
+    await hass.async_block_till_done()
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    step = await _options(hass, entry, "loads")
+    await _done(hass, await hass.config_entries.options.async_configure(step["flow_id"], {"loads": [heater]}))
+    step = await _options(hass, entry, "protection")
+    keys = [str(key) for key in step["data_schema"].schema]
+    values = {keys[0]: 2200, keys[1]: 600, keys[3]: 0}
+    await _done(hass, await hass.config_entries.options.async_configure(step["flow_id"], values))
+    assert entry.runtime_data.settings.load_protection[heater] == {
+        "expected_w": 2200, "min_off_seconds": 600, "flap_max_sheds": 0,
+    }

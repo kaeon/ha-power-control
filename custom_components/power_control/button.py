@@ -25,7 +25,7 @@ async def async_setup_entry(
 
 
 class RestoreNowButton(PowerControlEntity, ButtonEntity):
-    """Switch every load Power Control switched off back on, now."""
+    """Try to restore loads now, while respecting the power limit and protections."""
 
     async def async_press(self) -> None:
         await self._engine.async_restore_now()

@@ -41,6 +41,9 @@ from .const import (
     DOMAIN,
     STORAGE_VERSION,
     default_thresholds,
+    PROTECTION_DEFAULTS,
+    CONF_LOAD_PROTECTION,
+    CONF_GROUP_VOICE,
 )
 from .engine import PowerControlEngine, Settings
 from .notifier import Notifier
@@ -69,6 +72,8 @@ def build_settings(entry: ConfigEntry) -> Settings:
         cancel_delay=opts.get(CONF_CANCEL_DELAY, DEFAULT_CANCEL_DELAY),
         warning_minutes=opts.get(CONF_WARNING_MINUTES, DEFAULT_WARNING_MINUTES),
         min_active_w=opts.get(CONF_MIN_ACTIVE_W, DEFAULT_MIN_ACTIVE_W),
+        load_protection=opts.get(CONF_LOAD_PROTECTION, {}),
+        **{key: opts.get(key, value) for key, value in PROTECTION_DEFAULTS.items()},
     )
 
 
@@ -84,6 +89,7 @@ def build_notifier(hass: HomeAssistant, entry: ConfigEntry) -> Notifier:
         voice_start=opts.get(CONF_VOICE_START, DEFAULT_VOICE_START),
         voice_end=opts.get(CONF_VOICE_END, DEFAULT_VOICE_END),
         events=list(opts.get(CONF_EVENTS, ALL_EVENTS)),
+        group_voice=opts.get(CONF_GROUP_VOICE, True),
     )
 
 

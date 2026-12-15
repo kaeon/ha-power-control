@@ -30,7 +30,7 @@
         "name": "Forget switched-off loads"
       },
       "restore_now": {
-        "name": "Switch loads back on now"
+        "name": "Try safe restore now"
       }
     },
     "number": {
@@ -101,7 +101,12 @@
           "restore_delay": "Wait before switching back on",
           "shed_interval": "Pause between two loads",
           "urgent_delay": "Urgent threshold: switch off after",
-          "warning_minutes": "Warning before the switch-off"
+          "warning_minutes": "Warning before the switch-off",
+          "meter_max_age": "Maximum age of meter reading",
+          "min_off_seconds": "Default minimum off time",
+          "flap_max_sheds": "Maximum sheds in observation window",
+          "flap_window_seconds": "Observation window",
+          "flap_block_seconds": "Automatic restore lockout"
         },
         "data_description": {
           "cancel_delay": "How long consumption must stay below the switch-off threshold to cancel a running countdown.",
@@ -110,7 +115,12 @@
           "shed_interval": "Time to let the meter update after each switch-off or switch-on.",
           "urgent_delay": "As soon as consumption goes over the urgent threshold a notification is sent at once; the first load is switched off only if consumption stays over it for all this time (if it drops, the count starts again). Short peaks, like a kettle or an oven heating up, are ignored.",
           "warning_minutes": "Minutes before the switch-off when the warning is sent.",
-          "meter": "The sensor with the power of the whole house (W or kW). Change it here if you replace it."
+          "meter": "The sensor with the power of the whole house (W or kW). Change it here if you replace it.",
+          "meter_max_age": "Do not act if the meter has not reported for this many seconds. 0 disables this check; only use it for sensors that do not report unchanged readings.",
+          "min_off_seconds": "Minimum time off before restoring a load. Use per-load settings to override it.",
+          "flap_max_sheds": "Block automatic restore after this many sheds in the observation window. 0 disables anti-flapping.",
+          "flap_window_seconds": "Rolling time window used to count sheds.",
+          "flap_block_seconds": "Time to block restore after the anti-flapping limit is reached."
         },
         "title": "Advanced",
         "description": "Fine-tuning: the defaults suit most homes."
@@ -121,7 +131,8 @@
           "sensors": "Power sensors and automatic restore",
           "notifications": "Notifications",
           "presence": "Presence at home (who gets notified)",
-          "advanced": "Advanced"
+          "advanced": "Advanced",
+          "protection": "Per-load protection"
         },
         "title": "Power Control settings",
         "description": "Each section is saved as soon as you confirm it: closing this window loses nothing already confirmed.\n\nSuggested order: Loads → Power sensors → Notifications → Presence at home."
@@ -144,7 +155,8 @@
           "tts_entity": "Text-to-speech engine (non-Alexa speakers)",
           "voice_end": "Voice announcements until",
           "voice_players": "Speakers for voice announcements",
-          "voice_start": "Voice announcements from"
+          "voice_start": "Voice announcements from",
+          "group_voice": "Group voice announcements"
         },
         "data_description": {
           "notify_only_home": "When on, a phone is skipped while its owner is away. Who is at home comes from the sensor chosen in \"Presence at home\"; if none is chosen it is found automatically for Companion app phones. A phone with no presence sensor always gets the notifications.",
@@ -153,7 +165,8 @@
           "notify_events": "Which events send a notification.",
           "tts_entity": "Needed only for speakers that are not Alexa (Google, Sonos…), e.g. tts.google_translate_say or tts.home_assistant_cloud.",
           "voice_start": "Voice announcements are made only in this time window; phone notifications always arrive.",
-          "voice_end": "Same time as the start = announcements at any time."
+          "voice_end": "Same time as the start = announcements at any time.",
+          "group_voice": "One announcement at the end of each shedding or restoration pass."
         },
         "title": "Notifications",
         "description": "Where Power Control sends its messages. Every message is also fired as the power_control_event event, for your own automations."
@@ -171,6 +184,10 @@
       "presence": {
         "title": "Presence at home",
         "description": "Used only when \"Only to people at home\" is on in Notifications.\n\nFor each phone choose the sensor telling whether its owner is at home: a person (recommended), a device tracker, or a binary sensor / input boolean that is on when at home.\n\nLeave it empty to use the one found automatically:\n{auto}\n\nWhere there is none (—) that phone always gets the notifications: nothing is filtered."
+      },
+      "protection": {
+        "title": "Per-load protection",
+        "description": "Set a conservative expected maximum power and optional overrides for minimum off time, minimum active power and anti-flapping. Blank fields inherit the global settings. Unknown power prevents automatic restoration. Maximum sheds 0 disables anti-flapping for this load."
       }
     },
     "abort": {
